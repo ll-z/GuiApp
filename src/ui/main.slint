@@ -1,0 +1,276 @@
+import { PaletteRowData, TreeRowData, NodeData, LinkData, ContextMenuRowData, BreadcrumbSegmentData } from "graph_types.slint";
+export { PaletteRowData, TreeRowData, NodeData, LinkData, ContextMenuRowData, BreadcrumbSegmentData } from "graph_types.slint";
+
+import { Button, HorizontalBox } from "std-widgets.slint";
+
+import { AppToolbar } from "components/app_toolbar.slint";
+import { AppSidebar } from "components/app_sidebar.slint";
+import { GraphCanvas } from "components/graph_canvas.slint";
+import { AppInspector } from "components/app_inspector.slint";
+import { AppStatusBar } from "components/app_statusbar.slint";
+
+export component MainWindow inherits Window {
+    in property <[NodeData]> nodes: [];
+    in property <[LinkData]> links: [];
+    in property <[PaletteRowData]> palette_rows: [];
+    in property <[TreeRowData]> tree_rows: [];
+
+    in-out property <string> status_text: "准备就绪";
+    in-out property <string> inspector_detail: "选中左侧树或画布中的节点查看说明。";
+    in-out property <float> zoom: 1.0;
+    in-out property <float> viewport_x: 0;
+    in-out property <float> viewport_y: 0;
+
+    in-out property <bool> graph_linking: false;
+    in-out property <string> linking_from_id: "";
+    in-out property <float> preview_start_x: 0;
+    in-out property <float> preview_start_y: 0;
+    in-out property <float> preview_end_x: 0;
+    in-out property <float> preview_end_y: 0;
+    in-out property <string> hover_input_id: "";
+    in-out property <int> hover_input_port: 0;
+    in-out property <bool> snap_type_ok: false;
+
+    in-out property <bool> input_port_popup_visible: false;
+    in-out property <string> input_popup_node_id: "";
+    in-out property <int> input_popup_port: 0;
+    in-out property <string> input_popup_preset: "";
+    in-out property <string> input_popup_desc: "";
+    in-out property <bool> input_popup_must_wait: true;
+    in-out property <bool> input_popup_connected: false;
+
+    callback node_moved(string, float, float);
+    callback node_selected(string);
+    callback create_link(string, string, int, int);
+    callback add_node(string);
+    callback delete_selected_node();
+    callback save_graph();
+    callback load_graph();
+    callback run_graph();
+
+    callback link_drag_start(string, int, float, float);
+    callback link_drag_world(float, float, float);
+    callback link_drag_end();
+    callback set_input_default(string, int, string);
+    callback commit_input_port_popup();
+    callback cancel_input_port_popup();
+    callback enter_subgraph();
+    callback leave_subgraph();
+
+    in-out property <bool> ctx_menu_visible: false;
+    in-out property <float> ctx_menu_x: 0;
+    in-out property <float> ctx_menu_y: 0;
+    in property <[ContextMenuRowData]> ctx_menu_rows: [];
+    in-out property <string> ctx_menu_node_id: "";
+    callback node_title_context_menu(string, float, float);
+    callback ctx_menu_pick(string);
+    callback dismiss_ctx_menu();
+
+    in-out property <string> breadcrumb_text: "根图";
+    in property <[BreadcrumbSegmentData]> breadcrumb_segments: [];
+    callback breadcrumb_clicked(int);
+    in-out property <bool> subgraph_can_enter: false;
+    in-out property <bool> subgraph_can_leave: false;
+
+    // 顶栏 + 子图面包屑行
+    property <float> canvas_top: 110;
+    property <float> sidebar_w: 280;
+    property <float> inspector_w: 300;
+
+    background: #1c1c1c;
+
+    Rectangle {
+        x: 12px;
+        y: 12px;
+        width: parent.width - 24px;
+        height: 52px;
+
+        AppToolbar {
+            width: 100%;
+            height: 100%;
+            delete_selected => { root.delete_selected_node(); }
+            zoom_out => { root.zoom = root.zoom > 0.3 ? root.zoom - 0.1 : root.zoom; }
+            zoom_in => { root.zoom = root.zoom < 2.5 ? root.zoom + 0.1 : root.zoom; }
+            reset_view => { root.zoom = 1.0; root.viewport_x = 0; root.viewport_y = 0; }
+            save_graph => { root.save_graph(); }
+            load_graph => { root.load_graph(); }
+            run_graph => { root.run_graph(); }
+        }
+    }
+
+    Rectangle {
+        x: 12px;
+        y: 70px;
+        width: parent.width - 24px;
+        height: 32px;
+        z: 50;
+        background: #2a2a2a;
+        border-radius: 4px;
+        HorizontalBox {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 10px;
+            alignment: space-between;
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 100%;
+                clip: false;
+                HorizontalBox {
+                    spacing: 4px;
+                    alignment: center;
+                    for s in root.breadcrumb_segments: HorizontalBox {
+                        spacing: 4px;
+                        alignment: center;
+                        Text {
+                            visible: s.segment_index > 0;
+                            text: ">";
+                            color: #666;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                        Rectangle {
+                            height: 26px;
+                            min-width: 48px;
+                            border-radius: 4px;
+                            background: #ffffff0d;
+                            TouchArea {
+                                width: 100%;
+                                height: 100%;
+                                pointer-event(event) => {
+                                    if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                        root.breadcrumb_clicked(s.segment_index);
+                                        return EventResult.accept;
+                                    }
+                                    return EventResult.reject;
+                                }
+                                HorizontalBox {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    alignment: center;
+                                    Text {
+                                        text: s.label;
+                                        color: #81d4fa;
+                                        font-size: 12px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalBox {
+                spacing: 8px;
+                Button {
+                    text: "进入子图";
+                    enabled: root.subgraph_can_enter;
+                    clicked => { root.enter_subgraph(); }
+                }
+                Button {
+                    text: "返回上级";
+                    enabled: root.subgraph_can_leave;
+                    clicked => { root.leave_subgraph(); }
+                }
+            }
+        }
+    }
+
+    HorizontalBox {
+        y: root.canvas_top * 1px;
+        width: parent.width;
+        height: parent.height - root.canvas_top * 1px - 40px;
+        spacing: 0px;
+
+        Rectangle {
+            width: root.sidebar_w * 1px;
+            height: 100%;
+            AppSidebar {
+                width: 100%;
+                height: 100%;
+                palette_rows: root.palette_rows;
+                tree_rows: root.tree_rows;
+                add_node(type) => { root.add_node(type); }
+                node_selected(id) => { root.node_selected(id); }
+            }
+        }
+
+        Rectangle {
+            width: 1px;
+            height: 100%;
+            background: #444;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 100%;
+            GraphCanvas {
+                width: 100%;
+                height: 100%;
+                nodes: root.nodes;
+                links: root.links;
+                zoom <=> root.zoom;
+                viewport_x <=> root.viewport_x;
+                viewport_y <=> root.viewport_y;
+                graph_linking <=> root.graph_linking;
+                linking_from_id <=> root.linking_from_id;
+                preview_start_x <=> root.preview_start_x;
+                preview_start_y <=> root.preview_start_y;
+                preview_end_x <=> root.preview_end_x;
+                preview_end_y <=> root.preview_end_y;
+                hover_input_id <=> root.hover_input_id;
+                hover_input_port <=> root.hover_input_port;
+                snap_type_ok <=> root.snap_type_ok;
+                input_port_popup_visible <=> root.input_port_popup_visible;
+                input_popup_node_id <=> root.input_popup_node_id;
+                input_popup_port <=> root.input_popup_port;
+                input_popup_preset <=> root.input_popup_preset;
+                input_popup_desc <=> root.input_popup_desc;
+                input_popup_must_wait <=> root.input_popup_must_wait;
+                input_popup_connected <=> root.input_popup_connected;
+                node_moved(id, x, y) => { root.node_moved(id, x, y); }
+                node_selected(id) => { root.node_selected(id); }
+                create_link(a, b, fp, tp) => { root.create_link(a, b, fp, tp); }
+                link_drag_start(a, b, c, d) => { root.link_drag_start(a, b, c, d); }
+                link_drag_world(a, b, c) => { root.link_drag_world(a, b, c); }
+                link_drag_end => { root.link_drag_end(); }
+                commit_input_port_popup => { root.commit_input_port_popup(); }
+                cancel_input_port_popup => { root.cancel_input_port_popup(); }
+                ctx_menu_visible <=> root.ctx_menu_visible;
+                ctx_menu_x <=> root.ctx_menu_x;
+                ctx_menu_y <=> root.ctx_menu_y;
+                ctx_menu_rows: root.ctx_menu_rows;
+                node_title_context_menu(id, x, y) => { root.node_title_context_menu(id, x, y); }
+                ctx_menu_pick(a) => { root.ctx_menu_pick(a); }
+                dismiss_ctx_menu => { root.dismiss_ctx_menu(); }
+            }
+        }
+
+        Rectangle {
+            width: 1px;
+            height: 100%;
+            background: #444;
+        }
+
+        Rectangle {
+            width: root.inspector_w * 1px;
+            height: 100%;
+            AppInspector {
+                width: 100%;
+                height: 100%;
+                detail: root.inspector_detail;
+            }
+        }
+    }
+
+    Rectangle {
+        x: 12px;
+        y: parent.height - 40px;
+        width: parent.width - 24px;
+        height: 28px;
+        AppStatusBar {
+            width: 100%;
+            height: 100%;
+            status: root.status_text;
+        }
+    }
+}

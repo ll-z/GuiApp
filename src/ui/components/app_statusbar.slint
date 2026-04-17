@@ -1,0 +1,21 @@
+/// 底部状态栏
+export component AppStatusBar {
+    in property <string> status: "准备就绪";
+
+    width: 100%;
+    height: 100%;
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #252525;
+        border-radius: 6px;
+
+        Text {
+            text: root.status;
+            color: #d0d0d0;
+            x: 8px;
+            y: 6px;
+        }
+    }
+}

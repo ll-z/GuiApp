@@ -1,0 +1,86 @@
+import { Button, HorizontalBox, VerticalBox, LineEdit, CheckBox } from "std-widgets.slint";
+
+/// 输入端口右键编辑对话框（居中遮罩）
+export component InputPortPopup {
+    in property <bool> open: false;
+    in property <int> port: 0;
+    in-out property <string> preset: "";
+    in-out property <string> desc: "";
+    in-out property <bool> must_wait: true;
+    in property <bool> connected: false;
+    callback commit();
+    callback cancel();
+
+    width: 100%;
+    height: 100%;
+
+    Rectangle {
+        visible: root.open;
+        width: 100%;
+        height: 100%;
+        background: #00000088;
+
+        Rectangle {
+            x: (parent.width - 420px) / 2;
+            y: (parent.height - 260px) / 2;
+            width: 420px;
+            height: 260px;
+            background: #2d2d2d;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: #555;
+
+            VerticalBox {
+                padding: 12px;
+                spacing: 8px;
+                Text {
+                    text: "编辑输入端口";
+                    color: #8bc34a;
+                    font-weight: 700;
+                    font-size: 14px;
+                }
+                Text {
+                    text: "端口: " + root.port;
+                    color: #888;
+                    font-size: 11px;
+                }
+                Text {
+                    visible: !root.connected;
+                    text: "预设值";
+                    color: #ccc;
+                    font-size: 11px;
+                }
+                LineEdit {
+                    visible: !root.connected;
+                    text <=> root.preset;
+                }
+                Text {
+                    visible: root.connected;
+                    text: "已连线：预设由上游提供，不可在此编辑";
+                    color: #ffab91;
+                    font-size: 11px;
+                    wrap: word-wrap;
+                }
+                Text { text: "输入描述（节点内显示，过长省略）"; color: #ccc; font-size: 11px; }
+                LineEdit {
+                    text <=> root.desc;
+                }
+                CheckBox {
+                    text: "有连线时等待上游数据到达";
+                    checked <=> root.must_wait;
+                }
+                HorizontalBox {
+                    spacing: 8px;
+                    Button {
+                        text: "确定";
+                        clicked => { root.commit(); }
+                    }
+                    Button {
+                        text: "取消";
+                        clicked => { root.cancel(); }
+                    }
+                }
+            }
+        }
+    }
+}

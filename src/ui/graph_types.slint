@@ -1,0 +1,70 @@
+// 图编辑器与 C++ 侧共用的数据形状（由 main.slint 再 export 给生成代码）
+export struct PaletteRowData {
+    is_header: bool,
+    type_id: string,
+    label: string,
+    depth: int,
+}
+
+export struct TreeRowData {
+    id: string,
+    label: string,
+    depth: int,
+}
+
+export struct ContextMenuRowData {
+    action_id: string,
+    label: string,
+}
+
+/// 面包屑可点击段：segment_index 0=根图，1=第一层子图…
+export struct BreadcrumbSegmentData {
+    label: string,
+    segment_index: int,
+}
+
+export struct NodeData {
+    id: string,
+    node_type: string,
+    x: float,
+    y: float,
+    /// 1 = 钉住不可拖动
+    pinned: int,
+    /// 1 = 禁用（执行跳过）
+    disabled: int,
+    in_count: int,
+    out_count: int,
+    in_d0: string,
+    in_d1: string,
+    in_d2: string,
+    in_d3: string,
+    in_d4: string,
+    in_d5: string,
+    in_on0: int,
+    in_on1: int,
+    in_on2: int,
+    in_on3: int,
+    in_on4: int,
+    in_on5: int,
+    in_desc0: string,
+    in_desc1: string,
+    in_desc2: string,
+    in_desc3: string,
+    in_desc4: string,
+    in_desc5: string,
+    in_wait0: int,
+    in_wait1: int,
+    in_wait2: int,
+    in_wait3: int,
+    in_wait4: int,
+    in_wait5: int,
+}
+
+export struct LinkData {
+    from_id: string,
+    to_id: string,
+    from_index: int,
+    to_index: int,
+    from_port: int,
+    to_port: int,
+}

@@ -1,0 +1,93 @@
+import { VerticalBox, ScrollView } from "std-widgets.slint";
+import { PaletteRowData, TreeRowData } from "../graph_types.slint";
+
+/// 左侧：节点库（分组） + 当前图节点树
+export component AppSidebar {
+    in property <[PaletteRowData]> palette_rows;
+    in property <[TreeRowData]> tree_rows;
+    callback add_node(string);
+    callback node_selected(string);
+
+    width: 100%;
+    height: 100%;
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #222;
+
+        VerticalBox {
+            padding: 8px;
+            spacing: 4px;
+            Text {
+                text: "节点库（按分组）";
+                color: #8bc34a;
+                font-weight: 700;
+                font-size: 12px;
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalBox {
+                    alignment: start;
+                    for row in root.palette_rows: Rectangle {
+                        background: transparent;
+                        height: row.is_header ? 20px : 22px;
+                        if row.is_header: Text {
+                            x: 4px;
+                            y: 2px;
+                            text: row.label;
+                            color: #9e9e9e;
+                            font-weight: 700;
+                            font-size: 11px;
+                        }
+                        if !row.is_header: TouchArea {
+                            clicked => {
+                                root.add_node(row.type_id);
+                            }
+                            Text {
+                                x: (8 + row.depth * 12) * 1px;
+                                y: 2px;
+                                text: row.label;
+                                color: #b0e0ff;
+                                font-size: 11px;
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                min-height: 26px;
+                background: transparent;
+                Text {
+                    text: "当前图中的节点";
+                    color: #64b5f6;
+                    font-weight: 700;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    width: 100%;
+                    height: 100%;
+                }
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalBox {
+                    alignment: start;
+                    for row in root.tree_rows: Rectangle {
+                        background: transparent;
+                        height: 22px;
+                        TouchArea {
+                            clicked => { root.node_selected(row.id); }
+                            Text {
+                                x: (8 + row.depth * 14) * 1px;
+                                y: 2px;
+                                text: row.label;
+                                color: #ddd;
+                                font-size: 11px;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

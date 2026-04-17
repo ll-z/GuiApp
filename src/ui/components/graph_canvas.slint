@@ -1,0 +1,549 @@
+import { VerticalBox, HorizontalBox } from "std-widgets.slint";
+import { NodeData, LinkData, ContextMenuRowData } from "../graph_types.slint";
+import { InputPortPopup } from "input_port_popup.slint";
+
+/// 中间可平移缩放的流程图画布（连线、节点、端口、拖拽连线、端口编辑弹窗）
+export component GraphCanvas {
+    in property <[NodeData]> nodes: [];
+    in property <[LinkData]> links: [];
+
+    in-out property <float> zoom: 1.0;
+    in-out property <float> viewport_x: 0;
+    in-out property <float> viewport_y: 0;
+
+    in-out property <bool> graph_linking: false;
+    in-out property <string> linking_from_id: "";
+    in-out property <float> preview_start_x: 0;
+    in-out property <float> preview_start_y: 0;
+    in-out property <float> preview_end_x: 0;
+    in-out property <float> preview_end_y: 0;
+    in-out property <string> hover_input_id: "";
+    in-out property <int> hover_input_port: 0;
+    in-out property <bool> snap_type_ok: false;
+
+    in-out property <bool> input_port_popup_visible: false;
+    in-out property <string> input_popup_node_id: "";
+    in-out property <int> input_popup_port: 0;
+    in-out property <string> input_popup_preset: "";
+    in-out property <string> input_popup_desc: "";
+    in-out property <bool> input_popup_must_wait: true;
+    in-out property <bool> input_popup_connected: false;
+
+    callback node_moved(string, float, float);
+    callback node_selected(string);
+    callback create_link(string, string, int, int);
+    callback link_drag_start(string, int, float, float);
+    callback link_drag_world(float, float, float);
+    callback link_drag_end();
+    callback commit_input_port_popup();
+    callback cancel_input_port_popup();
+
+    in-out property <bool> ctx_menu_visible: false;
+    in-out property <float> ctx_menu_x: 0;
+    in-out property <float> ctx_menu_y: 0;
+    in property <[ContextMenuRowData]> ctx_menu_rows: [];
+    callback node_title_context_menu(string, float, float);
+    callback ctx_menu_pick(string);
+    callback dismiss_ctx_menu();
+
+    property <float> node_width: 140;
+    property <float> preset_lane: 56;
+    property <float> port_radius: 6;
+    property <bool> panning: false;
+    property <float> pan_last_x: 0;
+    property <float> pan_last_y: 0;
+    property <string> dragging_node_id: "";
+    property <float> drag_start_world_x: 0;
+    property <float> drag_start_world_y: 0;
+    property <float> drag_start_screen_x: 0;
+    property <float> drag_start_screen_y: 0;
+    property <float> snap_radius: 26;
+
+    /// 与 PortLayout::kNodeTitleBarWorldHeight 一致（世界坐标高度）
+    property <float> title_h: 32;
+
+    function inner_nh(in_c: int, out_c: int) -> float {
+        let m = max(in_c, out_c);
+        return max(72, 28 * m + 36);
+    }
+
+    function nh_for(in_c: int, out_c: int) -> float {
+        return root.inner_nh(in_c, out_c) + root.title_h;
+    }
+
+    function port_center_y(node_y: float, inner_h: float, count: int, idx: int) -> float {
+        return node_y + root.title_h + (idx + 1) * inner_h / (count + 1);
+    }
+
+    function border_for_type(t: string) -> brush {
+        if (t == "Print" || t == "Delay" || t == "Http") { #4caf50 }
+        else if (t == "Add" || t == "Sub" || t == "Mul" || t == "Div") { #ff9800 }
+        else if (t == "And" || t == "Or" || t == "Not") { #ab47bc }
+        else if (t == "Sequence") { #ffc107 }
+        else if (t == "Branch" || t == "Loop") { #00acc1 }
+        else if (t == "SubGraph") { #9c27b0 }
+        else { #2196f3 }
+    }
+
+    function screen_x(wx: float) -> float {
+        return wx * root.zoom + root.viewport_x;
+    }
+
+    function screen_y(wy: float) -> float {
+        return wy * root.zoom + root.viewport_y;
+    }
+
+    function def_at(n: NodeData, pi: int) -> string {
+        pi == 0 ? n.in_d0 : pi == 1 ? n.in_d1 : pi == 2 ? n.in_d2 : pi == 3 ? n.in_d3 : pi == 4 ? n.in_d4 : n.in_d5;
+    }
+
+    function in_on_at(n: NodeData, pi: int) -> bool {
+        let v = pi == 0 ? n.in_on0 : pi == 1 ? n.in_on1 : pi == 2 ? n.in_on2 : pi == 3 ? n.in_on3 : pi == 4 ? n.in_on4 : n.in_on5;
+        return v != 0;
+    }
+
+    function desc_at(n: NodeData, pi: int) -> string {
+        pi == 0 ? n.in_desc0 : pi == 1 ? n.in_desc1 : pi == 2 ? n.in_desc2 : pi == 3 ? n.in_desc3 : pi == 4 ? n.in_desc4 : n.in_desc5;
+    }
+
+    function wait_at(n: NodeData, pi: int) -> bool {
+        let v = pi == 0 ? n.in_wait0 : pi == 1 ? n.in_wait1 : pi == 2 ? n.in_wait2 : pi == 3 ? n.in_wait3 : pi == 4 ? n.in_wait4 : n.in_wait5;
+        return v != 0;
+    }
+
+    width: 100%;
+    height: 100%;
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #1c1c1c;
+        clip: true;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) {
+                    if (!root.graph_linking && root.dragging_node_id == "") {
+                        root.panning = true;
+                        root.pan_last_x = self.mouse-x / 1px;
+                        root.pan_last_y = self.mouse-y / 1px;
+                    } else {
+                        root.panning = false;
+                    }
+                }
+                if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                    root.panning = false;
+                    root.dragging_node_id = "";
+                }
+                return EventResult.accept;
+            }
+            moved => {
+                let mx = self.mouse-x / 1px;
+                let my = self.mouse-y / 1px;
+
+                if (root.panning && root.dragging_node_id == "" && !root.graph_linking) {
+                    root.viewport_x += mx - root.pan_last_x;
+                    root.viewport_y += my - root.pan_last_y;
+                    root.pan_last_x = mx;
+                    root.pan_last_y = my;
+                }
+            }
+        }
+
+        for link in links : Path {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            viewbox-x: 0;
+            viewbox-y: 0;
+            viewbox-width: parent.width / 1px;
+            viewbox-height: parent.height / 1px;
+
+            property <bool> vf: link.from_index >= 0 && link.from_index < root.nodes.length;
+            property <bool> vt: link.to_index >= 0 && link.to_index < root.nodes.length;
+            property <NodeData> nf: root.nodes[link.from_index];
+            property <NodeData> nt: root.nodes[link.to_index];
+            property <float> from_x: vf ? nf.x : 0;
+            property <float> from_y: vf ? nf.y : 0;
+            property <float> to_x: vt ? nt.x : 0;
+            property <float> to_y: vt ? nt.y : 0;
+            property <float> inner_f: root.inner_nh(nf.in_count, nf.out_count);
+            property <float> inner_t: root.inner_nh(nt.in_count, nt.out_count);
+            property <float> start_x: root.screen_x(from_x + root.node_width);
+            property <float> start_y: root.screen_y(root.port_center_y(from_y, inner_f, nf.out_count, link.from_port));
+            property <float> end_x: root.screen_x(to_x);
+            property <float> end_y: root.screen_y(root.port_center_y(to_y, inner_t, nt.in_count, link.to_port));
+
+            stroke: #888;
+            stroke-width: 2px;
+            MoveTo { x: start_x; y: start_y; }
+            CubicTo {
+                control-1-x: start_x + 50;
+                control-1-y: start_y;
+                control-2-x: end_x - 50;
+                control-2-y: end_y;
+                x: end_x;
+                y: end_y;
+            }
+        }
+
+        Path {
+            visible: root.graph_linking;
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            viewbox-x: 0;
+            viewbox-y: 0;
+            viewbox-width: parent.width / 1px;
+            viewbox-height: parent.height / 1px;
+
+            stroke: #ffcc66;
+            stroke-width: 2px;
+            property <float> sx: root.screen_x(root.preview_start_x);
+            property <float> sy: root.screen_y(root.preview_start_y);
+            property <float> ex: root.screen_x(root.preview_end_x);
+            property <float> ey: root.screen_y(root.preview_end_y);
+
+            MoveTo { x: sx; y: sy; }
+            CubicTo {
+                control-1-x: sx + 60;
+                control-1-y: sy;
+                control-2-x: ex - 60;
+                control-2-y: ey;
+                x: ex;
+                y: ey;
+            }
+        }
+
+        for node in nodes : Rectangle {
+            property <float> inner_h: root.inner_nh(node.in_count, node.out_count);
+            property <float> nh: root.nh_for(node.in_count, node.out_count);
+            x: (node.x * root.zoom + root.viewport_x - root.preset_lane * root.zoom) * 1px;
+            y: (node.y * root.zoom + root.viewport_y) * 1px;
+            width: (root.preset_lane + root.node_width) * 1px * root.zoom;
+            height: nh * 1px * root.zoom;
+            background: transparent;
+
+            Rectangle {
+                x: root.preset_lane * root.zoom * 1px;
+                y: 0px;
+                width: root.node_width * root.zoom * 1px;
+                height: nh * root.zoom * 1px;
+                background: #333;
+                border-radius: 5px;
+                border-width: 2px;
+                border-color: node.pinned != 0 ? #ffeb3b : root.border_for_type(node.node_type);
+                clip: true;
+                opacity: node.disabled != 0 ? 0.45 : 1;
+
+                Rectangle {
+                    y: 0px;
+                    width: 100%;
+                    height: root.title_h * root.zoom * 1px;
+                    background: #2a2a2a;
+                    border-top-left-radius: 4px;
+                    border-top-right-radius: 4px;
+                    TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        HorizontalBox {
+                            padding-left: (4 + root.port_radius * 2) * root.zoom * 1px;
+                            padding-right: 4px;
+                            padding-top: 4px;
+                            padding-bottom: 4px;
+                            spacing: 4px;
+                            Text {
+                                text: node.pinned != 0 ? node.node_type + " [钉]" : node.node_type;
+                                color: white;
+                                font-weight: 700;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                            }
+                        }
+                        pointer-event(event) => {
+                            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                let mx = node.x * root.zoom + root.viewport_x + self.mouse-x / 1px;
+                                let my = node.y * root.zoom + root.viewport_y + self.mouse-y / 1px;
+                                root.node_title_context_menu(node.id, mx, my);
+                                return EventResult.accept;
+                            }
+                            if (event.kind == PointerEventKind.down) {
+                                root.node_selected(node.id);
+                                root.panning = false;
+                                if (event.button != PointerEventButton.right && node.pinned == 0) {
+                                    root.dragging_node_id = node.id;
+                                    root.drag_start_world_x = node.x;
+                                    root.drag_start_world_y = node.y;
+                                    root.drag_start_screen_x = node.x * root.zoom + root.viewport_x + self.mouse-x / 1px;
+                                    root.drag_start_screen_y = node.y * root.zoom + root.viewport_y + self.mouse-y / 1px;
+                                }
+                            }
+                            if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                                if (root.dragging_node_id == node.id) {
+                                    root.dragging_node_id = "";
+                                }
+                            }
+                            return EventResult.accept;
+                        }
+                        moved => {
+                            if (!root.graph_linking && node.pinned == 0 && root.dragging_node_id == node.id) {
+                                let current_screen_x = node.x * root.zoom + root.viewport_x + self.mouse-x / 1px;
+                                let current_screen_y = node.y * root.zoom + root.viewport_y + self.mouse-y / 1px;
+                                root.node_moved(
+                                    node.id,
+                                    root.drag_start_world_x + (current_screen_x - root.drag_start_screen_x) / root.zoom,
+                                    root.drag_start_world_y + (current_screen_y - root.drag_start_screen_y) / root.zoom
+                                );
+                            }
+                        }
+                    }
+                }
+
+                for pi in [0, 1, 2, 3, 4, 5]: Rectangle {
+                    visible: pi < node.in_count;
+                    property <float> row_py: root.title_h + (pi + 1) * inner_h / (node.in_count + 1);
+                    y: (row_py - 14) * root.zoom * 1px;
+                    x: (4 + root.port_radius * 2) * root.zoom * 1px;
+                    width: (root.node_width - 8 - root.port_radius * 2) * root.zoom * 1px;
+                    height: (30 * root.zoom) * 1px;
+                    background: transparent;
+                    Text {
+                        text: root.desc_at(node, pi);
+                        color: #eee;
+                        font-size: 10px;
+                        overflow: elide;
+                        width: 100%;
+                    }
+                }
+
+                Rectangle {
+                    y: root.title_h * root.zoom * 1px;
+                    width: 100%;
+                    height: inner_h * root.zoom * 1px;
+                    background: transparent;
+                    TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        pointer-event(event) => {
+                            if (event.kind == PointerEventKind.down) {
+                                root.node_selected(node.id);
+                                if (node.pinned == 0) {
+                                    root.dragging_node_id = node.id;
+                                    root.drag_start_world_x = node.x;
+                                    root.drag_start_world_y = node.y;
+                                    root.drag_start_screen_x = node.x * root.zoom + root.viewport_x + self.mouse-x / 1px;
+                                    root.drag_start_screen_y = node.y * root.zoom + root.viewport_y + self.mouse-y / 1px;
+                                }
+                                root.panning = false;
+                            }
+                            if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                                if (root.dragging_node_id == node.id) {
+                                    root.dragging_node_id = "";
+                                }
+                            }
+                            return EventResult.accept;
+                        }
+                        moved => {
+                            if (!root.graph_linking && node.pinned == 0 && root.dragging_node_id == node.id) {
+                                let current_screen_x = node.x * root.zoom + root.viewport_x + self.mouse-x / 1px;
+                                let current_screen_y = node.y * root.zoom + root.viewport_y + self.mouse-y / 1px;
+                                root.node_moved(
+                                    node.id,
+                                    root.drag_start_world_x + (current_screen_x - root.drag_start_screen_x) / root.zoom,
+                                    root.drag_start_world_y + (current_screen_y - root.drag_start_screen_y) / root.zoom
+                                );
+                            }
+                        }
+                        clicked => { root.node_selected(node.id); }
+                    }
+                }
+            }
+
+            for pi in [0, 1, 2, 3, 4, 5]: Rectangle {
+                visible: pi < node.in_count;
+                property <float> py: root.title_h + (pi + 1) * inner_h / (node.in_count + 1);
+                property <bool> is_hov: root.hover_input_id == node.id && root.hover_input_port == pi;
+                property <bool> snap_ok: root.snap_type_ok;
+                property <bool> is_snap: is_hov && root.graph_linking && node.id != root.linking_from_id;
+
+                Text {
+                    visible: pi < node.in_count && !root.in_on_at(node, pi);
+                    text: root.def_at(node, pi);
+                    color: #f8bbd0;
+                    font-size: 10px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    x: 0px;
+                    y: (py - 9) * root.zoom * 1px;
+                    width: (root.preset_lane - 10) * root.zoom * 1px;
+                    height: 18 * root.zoom * 1px;
+                    overflow: elide;
+                }
+
+                Rectangle {
+                    visible: pi < node.in_count && !root.in_on_at(node, pi);
+                    y: (py - 0.5) * root.zoom * 1px;
+                    x: (root.preset_lane - 10) * root.zoom * 1px;
+                    width: (10 - root.port_radius) * root.zoom * 1px;
+                    height: 1px * root.zoom;
+                    background: #888;
+                }
+
+                Rectangle {
+                    x: (root.preset_lane - root.port_radius) * root.zoom * 1px;
+                    y: (py - root.port_radius) * root.zoom * 1px;
+                    width: ((root.port_radius * 2) * root.zoom) * 1px;
+                    height: ((root.port_radius * 2) * root.zoom) * 1px;
+                    border-radius: (root.port_radius * root.zoom) * 1px;
+                    background: #ff6b6b;
+                    border-color: is_snap ? (snap_ok ? #ffe082 : #ff5252) : white;
+                    border-width: is_snap ? 2px : 1px;
+
+                    Rectangle {
+                        visible: root.graph_linking && node.id != root.linking_from_id;
+                        x: -(root.snap_radius * root.zoom - parent.width / 1px / 2) * 1px;
+                        y: -(root.snap_radius * root.zoom - parent.height / 1px / 2) * 1px;
+                        width: (root.snap_radius * 2 * root.zoom) * 1px;
+                        height: (root.snap_radius * 2 * root.zoom) * 1px;
+                        border-radius: self.width / 2;
+                        background: transparent;
+                        border-width: is_snap ? 2px : 1px;
+                        border-color: is_snap ? (snap_ok ? #ffd54f : #ff7043) : #555;
+                    }
+
+                    TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        pointer-event(event) => {
+                            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                root.input_popup_node_id = node.id;
+                                root.input_popup_port = pi;
+                                root.input_popup_preset = root.def_at(node, pi);
+                                root.input_popup_desc = root.desc_at(node, pi);
+                                root.input_popup_must_wait = root.wait_at(node, pi);
+                                root.input_popup_connected = root.in_on_at(node, pi);
+                                root.input_port_popup_visible = true;
+                                return EventResult.accept;
+                            }
+                            return EventResult.reject;
+                        }
+                    }
+                }
+            }
+
+            for po in [0, 1, 2, 3, 4, 5]: Rectangle {
+                visible: po < node.out_count;
+                x: parent.width - ((root.port_radius * root.zoom) * 1px);
+                y: (root.title_h + (po + 1) * inner_h / (node.out_count + 1) - root.port_radius) * root.zoom * 1px;
+                width: ((root.port_radius * 2) * root.zoom) * 1px;
+                height: ((root.port_radius * 2) * root.zoom) * 1px;
+                border-radius: (root.port_radius * root.zoom) * 1px;
+                background: #63a4ff;
+                border-color: white;
+                border-width: 1px;
+                TouchArea {
+                    moved => {
+                        if (root.graph_linking && root.linking_from_id == node.id) {
+                            let screen_x = node.x * root.zoom + root.viewport_x + parent.x / 1px + self.mouse-x / 1px;
+                            let screen_y = node.y * root.zoom + root.viewport_y + parent.y / 1px + self.mouse-y / 1px;
+                            let wx = (screen_x - root.viewport_x) / root.zoom;
+                            let wy = (screen_y - root.viewport_y) / root.zoom;
+                            root.link_drag_world(wx, wy, root.zoom);
+                        }
+                    }
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.down) {
+                            root.node_selected(node.id);
+                            root.panning = false;
+                            let swx = node.x + root.node_width;
+                            let swy = root.port_center_y(node.y, inner_h, node.out_count, po);
+                            root.linking_from_id = node.id;
+                            root.link_drag_start(node.id, po, swx, swy);
+                        }
+                        if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                            if (root.graph_linking && root.linking_from_id == node.id) {
+                                let screen_x = node.x * root.zoom + root.viewport_x + parent.x / 1px + self.mouse-x / 1px;
+                                let screen_y = node.y * root.zoom + root.viewport_y + parent.y / 1px + self.mouse-y / 1px;
+                                let wx = (screen_x - root.viewport_x) / root.zoom;
+                                let wy = (screen_y - root.viewport_y) / root.zoom;
+                                root.link_drag_world(wx, wy, root.zoom);
+                                root.link_drag_end();
+                                root.linking_from_id = "";
+                            }
+                        }
+                        return EventResult.accept;
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            visible: root.ctx_menu_visible;
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            z: 2000;
+            TouchArea {
+                width: 100%;
+                height: 100%;
+                clicked => { root.dismiss_ctx_menu(); }
+            }
+        }
+
+        Rectangle {
+            visible: root.ctx_menu_visible;
+            x: root.ctx_menu_x * 1px;
+            y: root.ctx_menu_y * 1px;
+            z: 2001;
+            width: 208px;
+            background: #2d2d2d;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: #666;
+            VerticalBox {
+                padding: 4px;
+                spacing: 0px;
+                width: 100%;
+                for item in root.ctx_menu_rows: Rectangle {
+                    height: 28px;
+                    width: 100%;
+                    background: transparent;
+                    border-radius: 2px;
+                    TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        clicked => {
+                            root.ctx_menu_pick(item.action_id);
+                            root.dismiss_ctx_menu();
+                        }
+                        Text {
+                            text: item.label;
+                            color: #eee;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                            x: 8px;
+                        }
+                    }
+                }
+            }
+        }
+
+        InputPortPopup {
+            width: parent.width;
+            height: parent.height;
+            open <=> root.input_port_popup_visible;
+            port <=> root.input_popup_port;
+            preset <=> root.input_popup_preset;
+            desc <=> root.input_popup_desc;
+            must_wait <=> root.input_popup_must_wait;
+            connected: root.input_popup_connected;
+            commit => { root.commit_input_port_popup(); }
+            cancel => { root.cancel_input_port_popup(); }
+        }
+    }
+}

@@ -1,0 +1,50 @@
+import { Button, HorizontalBox, VerticalBox } from "std-widgets.slint";
+
+/// 顶栏：仅画布操作与工程操作；节点类型请从左侧「节点库」树中添加。
+export component AppToolbar {
+    callback delete_selected();
+    callback zoom_out();
+    callback zoom_in();
+    callback reset_view();
+    callback save_graph();
+    callback load_graph();
+    callback run_graph();
+
+    width: 100%;
+    height: 100%;
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #252525;
+        border-radius: 6px;
+
+        VerticalBox {
+            alignment: center;
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-top: 4px;
+            padding-bottom: 4px;
+
+            HorizontalBox {
+                spacing: 6px;
+                alignment: space-between;
+                HorizontalBox {
+                    spacing: 6px;
+                    alignment: start;
+                    Button { text: "删除"; clicked => { root.delete_selected(); } }
+                    Button { text: "缩小"; clicked => { root.zoom_out(); } }
+                    Button { text: "放大"; clicked => { root.zoom_in(); } }
+                    Button { text: "重置视图"; clicked => { root.reset_view(); } }
+                }
+                HorizontalBox {
+                    spacing: 6px;
+                    alignment: end;
+                    Button { text: "保存"; clicked => { root.save_graph(); } }
+                    Button { text: "加载"; clicked => { root.load_graph(); } }
+                    Button { text: "执行"; clicked => { root.run_graph(); } }
+                }
+            }
+        }
+    }
+}
